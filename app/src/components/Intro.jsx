@@ -81,8 +81,6 @@ export default function Intro() {
         exiting ? (fastExit ? 'intro-curtain-exit-fast' : 'intro-curtain-exit') : ''
       }`}
     >
-      <div aria-hidden="true" className="intro-wash pointer-events-none absolute h-[340px] w-[340px] rounded-full sm:h-[440px] sm:w-[440px]" />
-
       <div className="relative flex flex-col items-center">
         <div className="intro-logo-in relative grid h-24 w-24 place-items-center sm:h-28 sm:w-28">
           <svg

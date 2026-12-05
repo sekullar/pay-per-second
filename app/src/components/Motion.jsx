@@ -124,19 +124,8 @@ export function SplitRefundBar({ cost, refund }) {
   )
 }
 
-export function RefundUpwardFlare({ active }) {
-  if (!active) return null
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute -top-2 right-4 z-20 h-0 w-28 sm:right-10 sm:w-40"
-    >
-      <span className="refund-flare-beam absolute bottom-0 right-5 h-28 w-12 rounded-full" />
-      <span className="refund-spark refund-spark-1 absolute bottom-0 right-8 h-1.5 w-1.5 rounded-full bg-accent" />
-      <span className="refund-spark refund-spark-2 absolute bottom-0 right-16 h-1 w-1 rounded-full bg-accent" />
-      <span className="refund-spark refund-spark-3 absolute bottom-0 right-3 h-1.5 w-1.5 rounded-full bg-paper" />
-    </div>
-  )
+export function RefundUpwardFlare() {
+  return null
 }
 
 export function CopyHashButton({ hash }) {
@@ -157,7 +146,7 @@ export function CopyHashButton({ hash }) {
       type="button"
       onClick={onCopy}
       aria-label="İşlem özetini kopyala"
-      className={`btn-press inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium ${
+      className={`btn-press inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel ${
         copied
           ? 'bg-accent/15 text-accent'
           : 'bg-white/[0.06] text-mute hover:bg-white/[0.1] hover:text-paper'
@@ -184,7 +173,7 @@ export function ShimmerServiceGrid() {
           </div>
           <div className="mb-3 h-4 w-28 rounded bg-accent/15" />
           <div className="aspect-[5/2] rounded-lg bg-white/[0.04]" />
-          <div className="mt-3 h-9 w-full rounded-lg bg-white/[0.05]" />
+          <div className="mt-3 h-11 w-full rounded-lg bg-white/[0.05]" />
         </div>
       ))}
     </>
@@ -193,6 +182,6 @@ export function ShimmerServiceGrid() {
 
 export function ShimmerStats() {
   return (
-    <div className="shimmer-card mt-4 h-4 w-72 max-w-full rounded bg-white/[0.04]" />
+    <div className="shimmer-card mt-4 h-5 w-72 max-w-full rounded bg-white/[0.04]" />
   )
 }

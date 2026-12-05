@@ -51,9 +51,9 @@ export const ChatMock = memo(function ChatMock() {
           </div>
         ))}
       </div>
-      <div className="flex gap-2 bg-white/[0.02] p-2">
-        <input value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder="Bir şey sor…" className="flex-1 rounded-lg border-0 bg-white/[0.05] px-3 py-2 text-sm text-paper outline-none transition-colors placeholder:text-mute focus:ring-1 focus:ring-line focus-visible:ring-accent/60" />
-        <button onClick={send} className="btn-press btn-accent grid w-10 place-items-center rounded-lg bg-accent text-black"><Send className="h-4 w-4" /></button>
+      <div className="flex items-center gap-2 bg-white/[0.02] p-2">
+        <input value={v} onChange={(e) => setV(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && send()} placeholder="Bir şey sor…" className="min-h-11 flex-1 rounded-lg border-0 bg-white/[0.05] px-3 py-2 text-base text-paper outline-none transition-colors placeholder:text-mute focus-visible:ring-2 focus-visible:ring-accent/80 sm:text-sm" />
+        <button type="button" onClick={send} aria-label="Gönder" className="btn-press btn-accent grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-accent text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ink"><Send className="h-4 w-4" /></button>
       </div>
     </div>
   )
@@ -62,7 +62,7 @@ export const ChatMock = memo(function ChatMock() {
 export const MusicMock = memo(function MusicMock() {
   const ref = usePauseOffscreen()
   return (
-    <div ref={ref} className="rounded-lg bg-ink/70 p-5">
+    <div ref={ref} className="rounded-lg bg-ink/70 p-4 sm:p-5">
       <div className="flex items-center gap-4">
         <div className="grid h-16 w-16 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-emerald-500 to-teal-700 sm:h-20 sm:w-20">
           <Music2 className="h-8 w-8 text-black sm:h-9 sm:w-9" />
@@ -72,7 +72,7 @@ export const MusicMock = memo(function MusicMock() {
           <div className="text-sm text-mute">24-bit / 96 kHz · HiFi</div>
         </div>
       </div>
-      <div className="mt-5 flex h-14 items-end gap-1">
+      <div className="mt-5 flex h-14 items-end gap-[3px] sm:gap-1">
         {Array.from({ length: 32 }).map((_, i) => (
           <span
             key={i}
@@ -136,7 +136,6 @@ export const PreviewScene = memo(function PreviewScene({ name = '', category = '
   if (kind === 'netflix') {
     return (
       <div className="absolute inset-0 flex flex-col justify-between bg-gradient-to-br from-[#5c0b16] via-[#1f1022] to-[#0f1428] p-2.5">
-        <div className="pointer-events-none absolute -left-8 -top-8 h-28 w-28 rounded-full bg-red-600/30 blur-2xl" />
         <div className="relative flex flex-col gap-1">
           <div className="flex items-center gap-1.5">
             <span className="h-1.5 w-7 rounded-sm bg-red-500" />
@@ -259,15 +258,7 @@ export const PreviewScene = memo(function PreviewScene({ name = '', category = '
     return (
       <div className="absolute inset-0 grid grid-cols-2 grid-rows-2 gap-1.5 bg-[#101214] p-2">
         {tiles.map((grad, i) => (
-          <div key={i} className={`relative overflow-hidden rounded bg-gradient-to-br ${grad}`}>
-            <div
-              className="absolute h-8 w-8 rounded-full bg-paper/25 blur-md"
-              style={{
-                top: i % 2 === 0 ? '14%' : '42%',
-                left: i < 2 ? '52%' : '18%',
-              }}
-            />
-          </div>
+          <div key={i} className={`relative overflow-hidden rounded bg-gradient-to-br ${grad}`} />
         ))}
       </div>
     )

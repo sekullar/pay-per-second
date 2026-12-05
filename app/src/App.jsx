@@ -23,7 +23,13 @@ const VERIFIED_TXS = [
 
 // Gönderilen işlemi kendi RPC'mizden bekler; revert veya zaman aşımını hata sayar.
 async function confirmTx(hash) {
-  const rc = await readProvider.waitForTransaction(hash, 1, 90000)
+  // ethers'in varsayılan 4 sn'lik blok yoklaması yerine 500 ms'de bir fişi sor (Monad blokları çok hızlı).
+  let rc = null
+  const t0 = Date.now()
+  while (!rc && Date.now() - t0 < 90000) {
+    try { rc = await readProvider.getTransactionReceipt(hash) } catch { /* geçici RPC hatası, tekrar dene */ }
+    if (!rc) await new Promise((r) => setTimeout(r, 500))
+  }
   if (!rc) throw new Error('İşlem henüz onaylanmadı. Sayfayı yenileyip Explorer’dan kontrol et.')
   if (rc.status !== 1) throw new Error('İşlem zincirde başarısız oldu (revert). Explorer’dan kontrol et: ' + hash)
   return rc
@@ -46,6 +52,7 @@ export default function App() {
   const loaded = useRef(false)
   const [balanceLoaded, setBalanceLoaded] = useState(false)
   const accRef = useRef(null)
+  const busyRef = useRef(null)
   const [activeCat, setActiveCat] = useState('All')
   const [filterTick, setFilterTick] = useState(0)
 
@@ -65,12 +72,14 @@ export default function App() {
         ])
         const map = {}
         us.forEach((u) => { if (u.active) map[Number(u.serviceId)] = { startTime: Number(u.startTime), deposit: u.deposit } })
-        setSessions(map)
+        // Durdurma işlemi onay beklerken arka plan yenilemesi canlı paneli kaldırmasın.
+        const stopping = typeof busyRef.current === 'string' && busyRef.current.startsWith('stop-')
+        if (!stopping) setSessions(map)
         setBalance(bal)
         setBalanceLoaded(true)
         setEarnings(earn)
         const first = Object.keys(map)[0]
-        setFocus((f) => (f !== null && map[f] ? f : first !== undefined ? Number(first) : null))
+        if (!stopping) setFocus((f) => (f !== null && map[f] ? f : first !== undefined ? Number(first) : null))
       }
       loaded.current = true
       setError((cur) => (typeof cur === 'string' && cur.startsWith('Ağa ulaşılamıyor') ? '' : cur))
@@ -105,6 +114,7 @@ export default function App() {
   }, [])
 
   useEffect(() => { accRef.current = account }, [account])
+  useEffect(() => { busyRef.current = busy }, [busy])
   useEffect(() => { if (account) refresh(account) }, [account]) // eslint-disable-line
   useEffect(() => {
     const t = setInterval(() => { if (!document.hidden) refresh() }, 20000)
@@ -135,14 +145,16 @@ export default function App() {
     try { wei = parseEther((deposit || '0').replace(',', '.')) } catch { return setError('Geçersiz depozito tutarı.') }
     if (wei < svc.rate) return setError('Depozito en az 1 saniyelik kullanım kadar olmalı.')
     // Bakiye bilindiyse (cüzdan bağlı ve yenileme geldiyse) depozito + gas payı yetiyor mu?
-    if (account && balanceLoaded && balance < wei + 15000000000000000n) {
-      return setError({ text: 'Bakiye yetersiz: depozito ve işlem ücreti için test MON gerekiyor.', href: FAUCET_URL, label: 'Test MON al' })
+    const opts = await txOpts(250000n, { value: wei })
+    const feeCap = opts.maxFeePerGas ?? opts.gasPrice ?? 15000000000n * 10n
+    if (account && balanceLoaded && balance < wei + opts.gasLimit * feeCap) {
+      return setError({ text: 'Bakiye yetersiz: depozito ve işlem ücreti (gas) için test MON gerekiyor.', href: FAUCET_URL, label: 'Test MON al' })
     }
     try {
       setBusy(`start-${svc.id}`)
       await ensureChain()
       const c = await writeContract()
-      const tx = await c.startSession(svc.id, await txOpts(250000n, { value: wei }))
+      const tx = await c.startSession(svc.id, opts)
       await confirmTx(tx.hash)
       // RPC'nin yeni oturumu görmesini bekle (geride kalan node'a düşebilir)
       const acc = await c.runner.getAddress()
@@ -211,18 +223,18 @@ export default function App() {
       <Intro />
       <AmbientBackground />
 
-      <header className="flex flex-wrap items-center justify-between gap-3 py-4 sm:py-5">
-        <div className="flex items-center gap-2.5 sm:gap-3">
+      <header className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2.5 py-3.5 sm:gap-3 sm:py-5">
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-accent text-black sm:h-9 sm:w-9">
             <Timer className="h-4 w-4 sm:h-[18px] sm:w-[18px]" strokeWidth={2.4} />
           </div>
-          <div className="leading-tight">
-            <div className="text-base font-semibold tracking-[-0.03em] text-paper sm:text-[17px]">PayPerSecond</div>
-            <div className="text-[11px] text-mute">Abonelik Katili · Monad Testnet</div>
+          <div className="min-w-0 leading-tight">
+            <div className="text-[15px] font-semibold tracking-[-0.03em] text-paper sm:text-[17px]">PayPerSecond</div>
+            <div className="text-[10.5px] text-mute sm:text-[11px]">Abonelik Katili · Monad Testnet</div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-xs sm:gap-4 sm:text-sm">
+        <div className={`flex flex-wrap items-center gap-2 text-xs sm:w-auto sm:justify-end sm:gap-4 sm:text-sm ${account ? 'w-full justify-between' : 'shrink-0 justify-end'}`}>
           <span className={`hidden items-center gap-1.5 sm:flex ${wrongChain ? 'text-[#f0938c]' : 'text-mute'}`}>
             <span className={`h-1.5 w-1.5 rounded-full ${wrongChain ? 'bg-crimson' : account ? 'bg-accent live-dot' : 'bg-mute/50'}`} />
             <span className="text-xs">{wrongChain ? 'Yanlış ağ' : account ? 'Monad Testnet' : 'Bağlı değil'}</span>
@@ -241,14 +253,14 @@ export default function App() {
             </span>
           )}
           {account && !wrongChain && balanceLoaded && balance === 0n && (
-            <a href={FAUCET_URL} target="_blank" rel="noreferrer" className="text-xs font-medium text-accent underline underline-offset-2">Test MON al</a>
+            <a href={FAUCET_URL} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center rounded-md px-1.5 text-xs font-medium text-accent underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ink">Test MON al</a>
           )}
           {account ? (
             wrongChain
-              ? <button onClick={() => ensureChain().catch((e) => setError(niceError(e)))} className="btn-press rounded-lg bg-crimson px-3 py-1.5 font-medium text-white hover:brightness-110 sm:px-3.5">Ağı değiştir</button>
-              : <span className="mono rounded-lg bg-white/[0.05] px-2.5 py-1.5 text-xs text-paper/90 sm:px-3 sm:text-[13px]">{shortAddr(account)}</span>
+              ? <button type="button" onClick={() => ensureChain().catch((e) => setError(niceError(e)))} className="btn-press inline-flex min-h-11 items-center rounded-lg bg-crimson px-3.5 py-2 font-medium text-white hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-paper focus-visible:ring-offset-2 focus-visible:ring-offset-ink sm:px-4">Ağı değiştir</button>
+              : <span className="mono inline-flex min-h-9 items-center rounded-lg bg-white/[0.05] px-2.5 py-1.5 text-xs text-paper/90 sm:px-3 sm:text-[13px]">{shortAddr(account)}</span>
           ) : (
-            <button onClick={connect} className="btn-press btn-accent flex items-center gap-1.5 rounded-lg bg-accent px-3.5 py-1.5 font-semibold text-black focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60 sm:gap-2 sm:px-4 sm:py-2">
+            <button type="button" onClick={connect} className="btn-press btn-accent flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg bg-accent px-3 py-2 font-semibold text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ink sm:gap-2 sm:px-4 sm:py-2.5">
               <Wallet className="h-3.5 w-3.5 sm:h-4 sm:w-4" />Cüzdan Bağla
             </button>
           )}
@@ -256,23 +268,23 @@ export default function App() {
       </header>
 
       {error && (
-        <div role="alert" className="enter-up mt-3 flex items-start justify-between gap-3 rounded-xl bg-crimson/12 px-4 py-3 text-sm text-[#f4b0aa]">
-          <span>
+        <div role="alert" className="enter-up mt-3 flex items-center justify-between gap-2 rounded-xl bg-crimson/14 py-2.5 pl-4 pr-2 text-sm text-[#f4b0aa]">
+          <span className="min-w-0 py-1 leading-snug">
             {typeof error === 'string' ? error : error.text}
             {typeof error !== 'string' && error.href && (
-              <> <a href={error.href} target="_blank" rel="noreferrer" className="font-semibold text-paper underline underline-offset-2">{error.label}</a></>
+              <> <a href={error.href} target="_blank" rel="noreferrer" className="rounded font-semibold text-paper underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ink">{error.label}</a></>
             )}
             {typeof error === 'string' && /Test MON/.test(error) && (
-              <> <a href={FAUCET_URL} target="_blank" rel="noreferrer" className="font-semibold text-paper underline underline-offset-2">Test MON al</a></>
+              <> <a href={FAUCET_URL} target="_blank" rel="noreferrer" className="rounded font-semibold text-paper underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ink">Test MON al</a></>
             )}
           </span>
-          <button onClick={() => setError('')} aria-label="Kapat" className="btn-press rounded px-1.5 text-[#f4b0aa]/80 hover:text-paper">✕</button>
+          <button type="button" onClick={() => setError('')} aria-label="Kapat" className="btn-press grid h-11 w-11 shrink-0 place-items-center rounded-lg text-[#f4b0aa] hover:bg-white/[0.06] hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#f4b0aa]">✕</button>
         </div>
       )}
 
       {!focusSvc && !summary && (
-        <section className="pt-6 pb-8 sm:pt-9 sm:pb-10">
-          <div className="grid gap-8 lg:grid-cols-[1.16fr_0.84fr] lg:items-center lg:gap-12">
+        <section className="pt-5 pb-7 sm:pt-7 sm:pb-8">
+          <div className="grid gap-7 lg:grid-cols-[1.16fr_0.84fr] lg:items-center lg:gap-12">
             <div className="min-w-0">
               <h1 className="enter-up text-balance text-[34px] font-semibold leading-[1.06] tracking-[-0.03em] text-paper sm:text-[48px]">
                 <span className="block">Kullandığın <HeroSecondWord /></span>
@@ -283,10 +295,12 @@ export default function App() {
                 Aylık aboneliğe gerek yok. Küçük bir depozito kilitle, izlerken akan sayaçla öde, durdurduğun anda kalan MON aynı saniyede cüzdanına dönsün.
               </p>
               {stats ? (
-                <p className="mono enter-up mt-4 text-xs text-mute sm:text-[13px]" style={{ animationDelay: '130ms' }}>
-                  <span className="text-paper">{stats.sessions.toLocaleString('tr-TR')}</span> oturum ·{' '}
-                  <span className="text-paper">{stats.seconds.toLocaleString('tr-TR')}</span> sn faturalandı ·{' '}
-                  <span className="text-paper">{fmt(stats.volume, 5)}</span> MON hacim
+                <p className="enter-up mt-4 flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-mute sm:text-[13px]" style={{ animationDelay: '130ms' }}>
+                  <span className="whitespace-nowrap"><span className="mono text-paper">{stats.sessions.toLocaleString('tr-TR')}</span> oturum</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="whitespace-nowrap"><span className="mono text-paper">{stats.seconds.toLocaleString('tr-TR')}</span> sn faturalandı</span>
+                  <span aria-hidden="true">·</span>
+                  <span className="whitespace-nowrap"><span className="mono text-paper">{fmt(stats.volume, 5)}</span> MON hacim</span>
                 </p>
               ) : (
                 <ShimmerStats />
@@ -317,13 +331,13 @@ export default function App() {
       )}
 
       <section className="mt-2">
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
-          <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-2">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-x-6 gap-y-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-5 gap-y-1 sm:gap-x-6">
             <h2 className="text-xl font-semibold tracking-[-0.03em] text-paper sm:text-2xl">Servisler</h2>
             <div
               role="tablist"
               aria-label="Servis kategorileri"
-              className="no-scrollbar flex max-w-full items-center gap-4 overflow-x-auto sm:gap-5"
+              className="flex max-w-full flex-wrap items-center gap-x-1.5 gap-y-0.5 sm:gap-x-5"
             >
               {FILTER_TABS.map(([key, label]) => {
                 const selected = activeCat === key
@@ -339,7 +353,7 @@ export default function App() {
                         setFilterTick((t) => t + 1)
                       }
                     }}
-                    className={`inline-flex shrink-0 items-center gap-1.5 rounded px-1 py-2 text-sm transition-colors duration-150 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60 ${
+                    className={`inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-md px-1.5 py-2.5 text-[13px] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ink sm:px-1 sm:text-sm ${
                       selected
                         ? 'font-medium text-white'
                         : 'text-mute hover:text-paper'
@@ -353,7 +367,7 @@ export default function App() {
             </div>
           </div>
 
-          <p className="max-w-[260px] shrink-0 text-xs leading-snug text-mute sm:text-right">
+          <p className="text-xs leading-snug text-mute lg:max-w-[260px] lg:shrink-0 lg:text-right">
             Başlatınca <span className="mono text-paper">{deposit}</span> MON depozito kilitlenir; kullanmadığın kısım durdurunca iade edilir.
           </p>
         </div>
@@ -417,17 +431,19 @@ export default function App() {
                 <div className="mt-3">
                   {act ? (
                     <button
+                      type="button"
                       onClick={() => setFocus(svc.id)}
-                      className="btn-press w-full rounded-lg bg-white/[0.08] px-4 py-2 text-sm font-medium text-accent hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60"
+                      className="btn-press flex min-h-11 w-full items-center justify-center rounded-lg bg-white/[0.08] px-4 py-2.5 text-sm font-medium text-accent hover:bg-white/[0.12] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ink"
                     >
                       Oturuma git
                     </button>
                   ) : (
                     <button
+                      type="button"
                       onClick={() => (account ? start(svc) : connect())}
                       aria-label={`${svc.name} başlat`}
                       disabled={!!busy}
-                      className={`btn-press flex w-full items-center justify-center gap-2 rounded-lg px-4 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60 ${
+                      className={`btn-press flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ink ${
                         isStarting || busy
                           ? 'cursor-not-allowed bg-white/[0.06] text-mute'
                           : 'btn-accent bg-accent text-black'
@@ -444,7 +460,7 @@ export default function App() {
 
           {services.length > 0 && filteredServices.length === 0 && (
             <div className="col-span-full flex flex-col items-center justify-center gap-1.5 rounded-xl bg-white/[0.02] px-6 py-12 text-center text-sm text-mute">
-              <span>Bu kategoride şimdilik servis yok · <span className="font-medium text-paper">Yakında daha fazlası</span></span>
+              <span>Bu kategoride şimdilik servis yok · <span className="whitespace-nowrap font-medium text-paper">Yakında daha fazlası</span></span>
             </div>
           )}
 
@@ -462,25 +478,30 @@ export default function App() {
       </section>
 
       {earnings > 0n && (
-        <section className="enter-up mt-8 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white/[0.03] p-5">
-          <div>
+        <section className="enter-up mt-8 flex flex-col gap-4 rounded-xl bg-white/[0.03] p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5">
+          <div className="min-w-0">
             <div className="text-xs text-mute">Sağlayıcı kazancın</div>
-            <div className="mt-1 flex items-baseline gap-1.5">
-              <span className="mono text-2xl font-medium text-accent">{fmt(earnings, 8)}</span>
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5">
+              <span className="mono break-all text-xl font-medium text-accent sm:text-2xl">{fmt(earnings, 8)}</span>
               <span className="text-sm text-mute">MON</span>
             </div>
           </div>
-          <button onClick={withdraw} disabled={!!busy} className={`btn-press btn-accent flex items-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-black focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/60 disabled:bg-white/[0.06] disabled:text-mute ${busy === 'withdraw' ? 'shimmer-bar' : ''}`}>
+          <button
+            type="button"
+            onClick={withdraw}
+            disabled={!!busy}
+            className={`btn-press btn-accent flex min-h-11 w-full shrink-0 items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2.5 text-sm font-semibold text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ink disabled:cursor-not-allowed disabled:bg-white/[0.06] disabled:text-mute sm:w-auto ${busy === 'withdraw' ? 'shimmer-bar' : ''}`}
+          >
             {busy === 'withdraw' ? <Loader2 className="h-4 w-4 animate-spin" /> : <CircleDollarSign className="h-4 w-4" />}Kazancı çek
           </button>
         </section>
       )}
 
-      <footer className="mt-14 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-xs text-mute">
-        <span>
-          Kontrat{' '}
+      <footer className="mt-14 flex flex-col gap-y-1 text-xs text-mute lg:flex-row lg:flex-wrap lg:items-center lg:gap-x-2.5 lg:gap-y-1">
+        <span className="inline-flex flex-wrap items-center gap-x-1.5">
+          <span>Kontrat</span>
           <a
-            className="mono inline-flex items-center gap-0.5 text-paper/80 transition-colors hover:text-accent"
+            className="mono -mx-1 inline-flex min-h-11 items-center gap-0.5 rounded px-1 text-paper/85 transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ink"
             target="_blank"
             rel="noreferrer"
             href={`${EXPLORER_URL}/address/${CONTRACT_ADDRESS}`}
@@ -489,14 +510,14 @@ export default function App() {
             <ArrowUpRight className="h-3 w-3" />
           </a>
         </span>
-        <span aria-hidden="true">·</span>
-        <span className="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
+        <span aria-hidden="true" className="hidden lg:inline">·</span>
+        <span className="inline-flex flex-wrap items-center gap-x-2.5 gap-y-0">
           <span>Doğrulanmış tx:</span>
           {VERIFIED_TXS.map((hash) => (
             <a
               key={hash}
               title={hash}
-              className="mono inline-flex items-center gap-0.5 text-paper/80 transition-colors hover:text-accent"
+              className="mono -mx-1 inline-flex min-h-11 items-center gap-0.5 rounded px-1 text-paper/85 transition-colors hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-ink"
               target="_blank"
               rel="noreferrer"
               href={`${EXPLORER_URL}/tx/${hash}`}
@@ -505,10 +526,10 @@ export default function App() {
               <ArrowUpRight className="h-3 w-3" />
             </a>
           ))}
-          <span className="text-mute/85">(Netflix: zincirde test edildi)</span>
+          <span className="text-mute">(Netflix: zincirde test edildi)</span>
         </span>
-        <span aria-hidden="true">·</span>
-        <span>Test ağı, gerçek para kullanılmaz</span>
+        <span aria-hidden="true" className="hidden lg:inline">·</span>
+        <span className="py-1.5 lg:py-0">Test ağı, gerçek para kullanılmaz</span>
       </footer>
     </div>
   )
@@ -530,25 +551,31 @@ function ComparisonCard({ svc }) {
   const savingPct = usageWei !== null && monthlyWei > usageWei
     ? Math.round(Number(((monthlyWei - usageWei) * 10000n) / monthlyWei) / 100)
     : 0
-  const rangePct = ((hours - 1) / 19) * 100
+  const rangePct = ((hours - 1) / 39) * 100
 
   return (
     <div
       className="enter-up min-w-0 rounded-xl bg-white/[0.03] p-5"
       style={{ animationDelay: '100ms' }}
     >
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h2 className="text-[15px] font-semibold tracking-[-0.03em] text-paper">Abonelik vs PayPerSecond</h2>
         {usageWei !== null && (
           <div className="flex shrink-0 items-baseline gap-1.5 text-xs">
-            <span className="text-mute">Tasarruf</span>
-            <span className="mono text-sm font-semibold text-accent">%{savingPct}</span>
+            {usageWei > monthlyWei ? (
+              <span className="text-mute">Bu kullanımda abonelik daha ucuz</span>
+            ) : (
+              <>
+                <span className="text-mute">Tasarruf</span>
+                <span className="mono text-sm font-semibold text-accent">%{savingPct}</span>
+              </>
+            )}
           </div>
         )}
       </div>
 
       <div className="mt-3.5">
-        <div className="mb-1.5 flex items-center justify-between gap-2 text-xs">
+        <div className="mb-0.5 flex items-center justify-between gap-2 text-xs">
           <label htmlFor="pps-hours-range" className="text-mute">Ayda kaç saat kullanırsın</label>
           <span className="text-paper">
             <span className="mono font-medium text-paper">{hours}</span> saat
@@ -558,7 +585,7 @@ function ComparisonCard({ svc }) {
           id="pps-hours-range"
           type="range"
           min={1}
-          max={20}
+          max={40}
           step={1}
           value={hours}
           onChange={(e) => setHours(Number(e.target.value))}
@@ -603,8 +630,8 @@ function ComparisonCard({ svc }) {
         </div>
       ) : (
         <div className="mt-4 space-y-3">
-          <div className="h-7 rounded-lg bg-white/[0.04]" />
-          <div className="h-7 rounded-lg bg-white/[0.04]" />
+          <div className="shimmer-card h-9 rounded-lg" />
+          <div className="shimmer-card h-9 rounded-lg" />
         </div>
       )}
 
@@ -618,9 +645,12 @@ function ComparisonCard({ svc }) {
 function LiveSessionPanel({ svc, session, offsetRef, busy, onStop }) {
   const panelRef = usePauseOffscreen()
   const [chainSec, setChainSec] = useState(null)
+  const stoppingRef = useRef(false)
+  useEffect(() => { stoppingRef.current = busy === `stop-${svc.id}` }, [busy, svc.id])
 
   useEffect(() => {
     const tick = () => {
+      if (stoppingRef.current) return // onay beklerken sayaç dursun
       const next = Math.floor(Date.now() / 1000 + offsetRef.current)
       setChainSec((prev) => (prev === next ? prev : next))
     }
@@ -672,9 +702,10 @@ function LiveSessionPanel({ svc, session, offsetRef, busy, onStop }) {
           </span>
         </div>
         <button
+          type="button"
           onClick={() => onStop(svc)}
           disabled={!!busy}
-          className={`btn-press flex w-full items-center justify-center gap-2 rounded-lg bg-crimson px-4 py-2 text-sm font-semibold text-white hover:brightness-110 disabled:opacity-60 sm:w-auto ${
+          className={`btn-press flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-crimson px-4 py-2.5 text-sm font-semibold text-white hover:brightness-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-paper focus-visible:ring-offset-2 focus-visible:ring-offset-panel disabled:cursor-not-allowed disabled:bg-crimson/65 disabled:text-paper/90 sm:w-auto ${
             isStopping ? 'shimmer-bar' : ''
           }`}
         >
@@ -690,7 +721,7 @@ function LiveSessionPanel({ svc, session, offsetRef, busy, onStop }) {
         </div>
       )}
 
-      <div className="mb-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
+      <div className="mb-5 grid grid-cols-[minmax(96px,0.72fr)_1.28fr] gap-2.5 sm:grid-cols-3 sm:gap-3">
         <Meter
           label="Geçen süre"
           rollingValue={String(focusLive.elapsed)}
@@ -716,7 +747,7 @@ function LiveSessionPanel({ svc, session, offsetRef, busy, onStop }) {
       </div>
 
       <div className="mb-5">
-        <div className="mb-1.5 flex items-center justify-between text-xs text-mute">
+        <div className="mb-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-mute">
           <span>Depozito kullanımı</span>
           <span className={`transition-colors duration-300 ${isStopping ? 'text-accent' : meterTheme.level === 'healthy' ? 'text-accent' : meterTheme.remainingText}`}>
             <span className="mono">%{Math.min(100, focusLive.pct).toFixed(1)}</span> · {isStopping ? 'Zincirde onaylanıyor' : meterTheme.label}
@@ -754,12 +785,12 @@ function LiveSessionPanel({ svc, session, offsetRef, busy, onStop }) {
 function Meter({ label, rollingValue, suffix, accent, confirming = false, valueClass = '', bgClass = 'bg-white/[0.04]', className = '' }) {
   return (
     <div
-      className={`rounded-lg px-3.5 py-3 transition-colors duration-300 sm:px-4 ${
+      className={`min-w-0 rounded-lg px-3 py-3 transition-colors duration-300 sm:px-4 ${
         accent ? 'bg-white/[0.06]' : bgClass
       } ${confirming ? 'opacity-85' : ''} ${className}`}
     >
       <div className="text-xs text-mute">{label}</div>
-      <div className={`mt-1 truncate font-medium ${accent ? 'text-xl text-accent sm:text-xl lg:text-2xl' : `text-sm sm:text-xl lg:text-2xl ${valueClass}`}`}>
+      <div className={`mt-1 overflow-hidden whitespace-nowrap font-medium ${accent ? 'text-xl text-accent sm:text-xl lg:text-2xl' : `text-base sm:text-xl lg:text-2xl ${valueClass}`}`}>
         <RollingNumber value={rollingValue} suffix={suffix} />
       </div>
     </div>
@@ -774,11 +805,11 @@ function Receipt({ s, onClose }) {
       <RefundUpwardFlare active={s.refund > 0n} />
       <section className="receipt-enter overflow-hidden rounded-xl bg-panel">
         <div className="flex items-center justify-between gap-2 bg-accent px-4 py-3 text-black sm:px-5">
-          <div className="flex items-center gap-2 font-semibold">
+          <div className="flex min-w-0 items-center gap-2 font-semibold">
             <CheckCircle2 className="h-4 w-4 shrink-0" strokeWidth={2.5} />
             <span className="truncate text-base font-semibold tracking-[-0.03em]">Fiş · {s.svc.name}</span>
           </div>
-          <div className="mono shrink-0 text-xs font-medium">blok #{s.block}</div>
+          <div className="shrink-0 text-xs font-medium">blok <span className="mono">#{s.block}</span></div>
         </div>
         <SplitRefundBar cost={s.cost} refund={s.refund} />
         <div className="grid gap-2.5 p-4 sm:grid-cols-3 sm:px-5">
@@ -793,23 +824,26 @@ function Receipt({ s, onClose }) {
           </Cell>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 pb-4 text-sm sm:px-5 sm:pb-5">
-          <div className="text-mute">
-            Aylık plana göre tasarruf:{' '}
+          <div className="min-w-0 leading-snug text-mute">
+            Aylık plan tutarına göre fark:{' '}
             <b className="mono font-semibold text-accent">
               <CountUpText target={saved} format={(v) => fmt(v, 6)} duration={840} />
             </b>{' '}
             <span className="text-mute">MON</span>{' '}
-            <span className="text-xs">(örnek varsayım: aylık <span className="mono">{fmt(s.monthly, 4)}</span> MON)</span>
+            <span className="text-xs">(örnek varsayım: aylık <span className="mono">{fmt(s.monthly, 4)}</span> MON, ağ ücreti hariç)</span>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <a href={`${EXPLORER_URL}/tx/${s.hash}`} target="_blank" rel="noreferrer" className="btn-press flex items-center gap-1.5 rounded-lg bg-white/[0.06] px-3 py-2 text-paper hover:bg-white/[0.1] hover:text-accent">
-              Explorer&apos;da gör <ArrowUpRight className="h-4 w-4" />
+          <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+            <a href={`${EXPLORER_URL}/tx/${s.hash}`} target="_blank" rel="noreferrer" className="btn-press flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-white/[0.06] px-3.5 py-2.5 text-paper hover:bg-white/[0.1] hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel sm:flex-initial">
+              Explorer&apos;da gör <ArrowUpRight className="h-4 w-4 shrink-0" />
             </a>
-            <button onClick={onClose} className="btn-press rounded-lg bg-white/[0.04] px-3.5 py-2 text-paper/85 hover:bg-white/[0.08] hover:text-paper">Kapat</button>
+            <button type="button" onClick={onClose} className="btn-press flex min-h-11 flex-1 items-center justify-center whitespace-nowrap rounded-lg bg-white/[0.04] px-4 py-2.5 text-paper/85 hover:bg-white/[0.08] hover:text-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-panel sm:flex-initial">Kapat</button>
           </div>
         </div>
-        <div className="flex items-center justify-between gap-3 bg-white/[0.025] px-4 py-2.5 sm:px-5">
-          <div className="mono min-w-0 truncate text-[11px] text-mute">tx {s.hash}</div>
+        <div className="flex items-center justify-between gap-2 bg-white/[0.025] px-4 py-1.5 sm:px-5">
+          <div className="flex min-w-0 items-baseline gap-1 text-xs text-mute">
+            <span className="shrink-0">tx</span>
+            <span className="mono min-w-0 truncate">{s.hash}</span>
+          </div>
           <CopyHashButton hash={s.hash} />
         </div>
       </section>
