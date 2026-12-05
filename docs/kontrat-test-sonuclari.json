@@ -1,0 +1,107 @@
+{
+  "tarih": "2026-12-05T11:11:11.854Z",
+  "kontrat": "0x727c882af25e57e1d0a679148b3306468e120e30",
+  "ozet": "20/20",
+  "sonuclar": [
+    {
+      "name": "Kontrat kodu zincirde",
+      "ok": true,
+      "detail": "5457 bayt"
+    },
+    {
+      "name": "getServicesCount = 4",
+      "ok": true,
+      "detail": "4"
+    },
+    {
+      "name": "getAllServices 4 kayıt, hepsi aktif",
+      "ok": true,
+      "detail": "Netflix Stream, ChatGPT Pro, Spotify HiFi, Bloomberg Pro"
+    },
+    {
+      "name": "Ücretler beklenen sırada",
+      "ok": true,
+      "detail": "0.00005 / 0.0001 / 0.00002 / 0.00001"
+    },
+    {
+      "name": "Protokol istatistikleri okunuyor",
+      "ok": true,
+      "detail": "4,1,39,1950000000000000"
+    },
+    {
+      "name": "getUserSessions 4 satır, aktif oturum yok",
+      "ok": true,
+      "detail": "false,false,false,false"
+    },
+    {
+      "name": "startSession depozito=0 reddedilir",
+      "ok": true,
+      "detail": "revert: Deposit < 1s of usage"
+    },
+    {
+      "name": "startSession depozito < 1sn ücret reddedilir",
+      "ok": true,
+      "detail": "revert: Deposit < 1s of usage"
+    },
+    {
+      "name": "startSession geçersiz servis reddedilir",
+      "ok": true,
+      "detail": "revert: Invalid service"
+    },
+    {
+      "name": "startSession geçerli girdi kabul edilir (statik)",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "name": "stopSession aktif oturum yokken reddedilir",
+      "ok": true,
+      "detail": "revert: No active session"
+    },
+    {
+      "name": "withdrawProviderFunds bakiye yokken reddedilir",
+      "ok": true,
+      "detail": "revert: Nothing to withdraw"
+    },
+    {
+      "name": "addService rate=0 reddedilir",
+      "ok": true,
+      "detail": "revert: Rate 0"
+    },
+    {
+      "name": "addService boş isim reddedilir",
+      "ok": true,
+      "detail": "revert: Bad name"
+    },
+    {
+      "name": "addService 41 karakter isim reddedilir",
+      "ok": true,
+      "detail": "revert: Bad name"
+    },
+    {
+      "name": "addService geçerli girdi kabul edilir (statik)",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "name": "providerBalances okunuyor",
+      "ok": true,
+      "detail": "0"
+    },
+    {
+      "name": "getCurrentUsage oturumsuzken sıfır",
+      "ok": true,
+      "detail": "false,0,0,0"
+    },
+    {
+      "name": "Gerçek stop işlemi: event doğru",
+      "ok": true,
+      "detail": "süre=39sn ödenen=0.00195 iade=0.04805"
+    },
+    {
+      "name": "Gerçek stop işlemi: ödenen+iade = depozito (0.05)",
+      "ok": true,
+      "detail": "0.05"
+    }
+  ]
+}

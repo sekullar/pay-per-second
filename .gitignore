@@ -1,0 +1,8 @@
+node_modules/
+dist/
+.vercel/
+.env*
+video/work/
+video/ses/
+*.mov
+*.log
