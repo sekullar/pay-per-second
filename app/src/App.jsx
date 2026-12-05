@@ -124,6 +124,7 @@ export default function App() {
     try {
       const a = await window.ethereum.request({ method: 'eth_requestAccounts' })
       setAccount(a[0])
+      setError('') // bekleyen istek uyarısı onaydan sonra ekranda kalmasın
       await ensureChain()
     } catch (e) { setError(niceError(e)) }
   }
